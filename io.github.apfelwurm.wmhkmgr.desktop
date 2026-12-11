@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=wmhkmgr
+Comment=Focus, cycle or launch application windows by shortcut
+Icon=input-keyboard
+Exec=wmhkmgr --daemon
+NoDisplay=true

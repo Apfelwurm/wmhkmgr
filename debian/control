@@ -1,0 +1,21 @@
+Source: wmhkmgr
+Section: x11
+Priority: optional
+Maintainer: Apfelwurm <Apfelwurm@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://github.com/Apfelwurm/wmhkmgr
+Rules-Requires-Root: no
+
+Package: wmhkmgr
+Architecture: all
+Depends: ${misc:Depends}, python3 (>= 3.11), python3-jeepney
+Recommends: xdotool, x11-utils
+Description: focus, cycle or launch application windows by shortcut
+ wmhkmgr brings the next window of an application to the front, or starts
+ the application when it has no window yet. Apps and their shortcuts are
+ configured in a TOML file; the shortcuts are registered through the XDG
+ GlobalShortcuts portal.
+ .
+ On X11 it uses xdotool and xprop. On Wayland it needs kdotool (KDE Plasma),
+ which is not packaged in Debian.

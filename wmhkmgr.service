@@ -1,0 +1,12 @@
+[Unit]
+Description=wmhkmgr global shortcuts
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=@BINDIR@/wmhkmgr --daemon
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target

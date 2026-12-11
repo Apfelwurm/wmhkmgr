@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""wmhkmgr - focus, cycle or launch application windows by shortcut.
+
+  wmhkmgr APP        focus the next window of APP, or launch APP if it has none
+  wmhkmgr --list     show the configured apps and how many windows each has
+  wmhkmgr --daemon   bind every configured app to a global shortcut through the
+                     XDG GlobalShortcuts portal and handle its key presses
+
+Configuration: see config.example.toml and README.md.
+"""
+import argparse
+import os
+import shlex
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+APP_ID = "io.github.apfelwurm.wmhkmgr"
+
+
+# --- configuration ----------------------------------------------------------
+
+def find_config():
+    if env := os.environ.get("WMHKMGR_CONFIG"):
+        return Path(env)
+    dirs = [os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"]
+    dirs += (os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(":")
+    for d in dirs:
+        if (path := Path(d) / "wmhkmgr" / "config.toml").is_file():
+            return path
+    return None
+
+
+def load_config(path=None):
+    path = path or find_config()
+    if not path:
+        return {}
+    try:
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        sys.exit(f"wmhkmgr: {path}: {e}")
+
+
+# --- window handling ----------------------------------------------------------
+
+def wayland():
+    # Trust XDG_SESSION_TYPE: WAYLAND_DISPLAY can be set inside X11 sessions too.
+    session = os.environ.get("XDG_SESSION_TYPE") or (
+        "wayland" if os.environ.get("WAYLAND_DISPLAY") else "x11")
+    return session == "wayland"
+
+
+def tool(cfg, name):
+    return cfg.get("tools", {}).get(name, name)
+
+
+def run(cmd):
+    """Run a helper tool and return its output split into words."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout.split()
+    except FileNotFoundError:
+        sys.exit(f"wmhkmgr: {cmd[0]} not found (install it or set its path under [tools])")
+    except subprocess.TimeoutExpired:
+        return []
+
+
+def windows(cfg, pattern):
+    """IDs of the windows whose class matches the regex, in a stable order."""
+    if wayland():
+        return run([tool(cfg, "kdotool"), "search", "--class", pattern])
+    found = set(run([tool(cfg, "xdotool"), "search", "--class", pattern]))
+    # Keep only windows the window manager manages. This drops the hidden helper
+    # windows Chromium-based apps create, but keeps minimized windows and windows
+    # on other desktops (which xdotool's --onlyvisible would miss).
+    managed = run([tool(cfg, "xprop"), "-root", "_NET_CLIENT_LIST"])
+    ids = (str(int(w.rstrip(","), 16)) for w in managed if w.startswith("0x"))
+    return [w for w in ids if w in found]
+
+
+def focus(cfg, name, activation_token=None):
+    app = cfg.get("apps", {}).get(name, {})
+    wins = windows(cfg, app.get("class", name))
+    if not wins:
+        env = dict(os.environ, XDG_ACTIVATION_TOKEN=activation_token) if activation_token else None
+        try:
+            subprocess.Popen(shlex.split(app.get("exec", name)), env=env, start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        except OSError as e:
+            sys.exit(f"wmhkmgr: cannot launch {name}: {e}")
+        return
+
+    wm = tool(cfg, "kdotool") if wayland() else tool(cfg, "xdotool")
+    active = run([wm, "getactivewindow"])
+    nxt = wins[(wins.index(active[0]) + 1) % len(wins)] if active and active[0] in wins else wins[0]
+    # On X11, --sync waits until the window manager has really raised the window;
+    # without it the window is often not raised when started from a hotkey.
+    run([wm, "windowactivate", nxt] if wayland() else [wm, "windowactivate", "--sync", nxt])
+
+
+def list_apps(cfg):
+    for name, app in cfg.get("apps", {}).items():
+        count = len(windows(cfg, app.get("class", name)))
+        print(f"{name:<14} {app.get('shortcut', '-'):<14} {count} window(s)   {app.get('exec', name)}")
+
+
+# --- global shortcuts (XDG desktop portal) -----------------------------------
+
+def daemon(config_path):
+    # Imported here so the plain CLI works without jeepney installed.
+    from jeepney import DBusAddress, DBusErrorResponse, MatchRule, message_bus, new_method_call
+    from jeepney.io.blocking import Proxy, open_dbus_connection
+    from jeepney.wrappers import unwrap_msg
+
+    portal = DBusAddress("/org/freedesktop/portal/desktop", "org.freedesktop.portal.Desktop")
+    shortcuts_iface = "org.freedesktop.portal.GlobalShortcuts"
+    conn = open_dbus_connection("SESSION")
+    bus = Proxy(message_bus, conn)
+
+    def call(interface, method, signature, *args):
+        msg = new_method_call(portal.with_interface(interface), method, signature, args)
+        return unwrap_msg(conn.send_and_get_reply(msg))
+
+    def request(method, signature, *args, **options):
+        # Portal methods answer with a Response signal on a request object
+        # whose path is derived from our bus name and a token we choose.
+        token = f"wmhkmgr_{method}"
+        sender = conn.unique_name[1:].replace(".", "_")
+        rule = MatchRule(type="signal", interface="org.freedesktop.portal.Request",
+                         member="Response",
+                         path=f"/org/freedesktop/portal/desktop/request/{sender}/{token}")
+        bus.AddMatch(rule)
+        with conn.filter(rule) as queue:
+            call(shortcuts_iface, method, signature + "a{sv}", *args,
+                 {**options, "handle_token": ("s", token)})
+            code, results = conn.recv_until_filtered(queue).body
+        if code != 0:
+            print(f"wmhkmgr: {method} was cancelled", file=sys.stderr)
+            sys.exit(0)  # the user said no: not a failure, so systemd won't restart us
+        return results
+
+    try:  # Tell the portal who we are (xdg-desktop-portal >= 1.19).
+        call("org.freedesktop.host.portal.Registry", "Register", "sa{sv}", APP_ID, {})
+    except DBusErrorResponse:
+        pass  # older portal: it derives the app id from the systemd unit instead
+
+    session = request("CreateSession", "", session_handle_token=("s", "wmhkmgr"))["session_handle"][1]
+
+    # The shortcut id is the app name, so a key press maps straight back to an app.
+    shortcuts = []
+    for name, app in load_config(config_path).get("apps", {}).items():
+        props = {"description": ("s", f"Focus or launch {name}")}
+        if "shortcut" in app:
+            props["preferred_trigger"] = ("s", app["shortcut"])
+        shortcuts.append((name, props))
+    request("BindShortcuts", "oa(sa{sv})s", session, shortcuts, "")
+
+    rule = MatchRule(type="signal", interface=shortcuts_iface, member="Activated",
+                     path=portal.object_path)
+    bus.AddMatch(rule)
+    with conn.filter(rule, bufsize=16) as queue:
+        while True:
+            _, name, _, options = conn.recv_until_filtered(queue).body
+            token = options.get("activation_token", (None, None))[1]
+            try:  # Re-read the config so edits to class/exec apply without a restart.
+                focus(load_config(config_path), name, token)
+            except SystemExit as e:
+                print(e, file=sys.stderr)
+
+
+# --- main ---------------------------------------------------------------------
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Focus, cycle or launch application windows by shortcut.")
+    parser.add_argument("app", nargs="?", help="app name from the config, or any command")
+    parser.add_argument("-c", "--config", type=Path, help="config file to use")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("-l", "--list", action="store_true", help="list configured apps")
+    mode.add_argument("-d", "--daemon", action="store_true",
+                      help="register the shortcuts and handle key presses")
+    args = parser.parse_args()
+    if bool(args.app) == (args.list or args.daemon):
+        parser.error("give either an APP or --list or --daemon")
+
+    if not wayland():
+        # Hotkey launchers may start us without DISPLAY.
+        os.environ.setdefault("DISPLAY", ":0")
+
+    if args.daemon:
+        daemon(args.config)
+    elif args.list:
+        list_apps(load_config(args.config))
+    else:
+        focus(load_config(args.config), args.app)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,34 @@
+# wmhkmgr configuration
+# Copy to ~/.config/wmhkmgr/config.toml (or /etc/xdg/wmhkmgr/config.toml).
+#
+# Apps not listed here still work with `wmhkmgr NAME`: the window class and
+# the command then both default to NAME.
+
+# Paths to the helper tools, if they are not on PATH.
+# kdotool is used on Wayland (KDE Plasma), xdotool and xprop on X11.
+[tools]
+# kdotool = "/opt/kdotool/kdotool"
+# xdotool = "/usr/bin/xdotool"
+# xprop   = "/usr/bin/xprop"
+
+# One table per app. The table name is the app name used on the command line
+# and as the shortcut id in your desktop's shortcut settings.
+#
+#   class     regex matched against the window class   (default: app name)
+#   exec      command that launches the app             (default: app name)
+#   shortcut  preferred key for `wmhkmgr --daemon`, in the XDG shortcut
+#             format: modifiers CTRL, ALT, SHIFT, LOGO, then a key name,
+#             e.g. "LOGO+v", "CTRL+ALT+t", "LOGO+F5"
+
+[apps.vscode]
+class = "codium"
+exec = "codium"
+shortcut = "LOGO+v"
+
+[apps.brave]
+exec = "brave-browser"
+shortcut = "LOGO+b"
+
+[apps.threema]
+exec = "flatpak run --branch=master --arch=x86_64 ch.threema.threema-work-desktop"
+shortcut = "LOGO+w"
