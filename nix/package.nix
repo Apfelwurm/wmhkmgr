@@ -1,4 +1,4 @@
-{ lib, stdenvNoCC, makeWrapper, python3, kdotool, xdotool, xorg }:
+{ lib, stdenvNoCC, makeWrapper, python3, kdotool }:
 
 let
   # Single source of truth for the version: the first line of debian/changelog.
@@ -13,10 +13,10 @@ stdenvNoCC.mkDerivation {
   buildInputs = [ (python3.withPackages (ps: [ ps.jeepney ])) ];
   makeFlags = [ "PREFIX=$(out)" ];
 
-  # Paths in [tools] in the config still take precedence.
+  # A kdotool path set under [tools] in the config still takes precedence.
   postFixup = ''
     wrapProgram $out/bin/wmhkmgr \
-      --suffix PATH : ${lib.makeBinPath [ kdotool xdotool xorg.xprop ]}
+      --suffix PATH : ${lib.makeBinPath [ kdotool ]}
   '';
 
   meta = {

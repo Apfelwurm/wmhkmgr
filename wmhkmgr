@@ -45,19 +45,9 @@ def load_config(path=None):
 
 # --- window handling ----------------------------------------------------------
 
-def wayland():
-    # Trust XDG_SESSION_TYPE: WAYLAND_DISPLAY can be set inside X11 sessions too.
-    session = os.environ.get("XDG_SESSION_TYPE") or (
-        "wayland" if os.environ.get("WAYLAND_DISPLAY") else "x11")
-    return session == "wayland"
-
-
-def tool(cfg, name):
-    return cfg.get("tools", {}).get(name, name)
-
-
-def run(cmd):
-    """Run a helper tool and return its output split into words."""
+def kdotool(cfg, *args):
+    """Run kdotool and return its output split into words."""
+    cmd = [cfg.get("tools", {}).get("kdotool", "kdotool"), *args]
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout.split()
     except FileNotFoundError:
@@ -67,16 +57,8 @@ def run(cmd):
 
 
 def windows(cfg, pattern):
-    """IDs of the windows whose class matches the regex, in a stable order."""
-    if wayland():
-        return run([tool(cfg, "kdotool"), "search", "--class", pattern])
-    found = set(run([tool(cfg, "xdotool"), "search", "--class", pattern]))
-    # Keep only windows the window manager manages. This drops the hidden helper
-    # windows Chromium-based apps create, but keeps minimized windows and windows
-    # on other desktops (which xdotool's --onlyvisible would miss).
-    managed = run([tool(cfg, "xprop"), "-root", "_NET_CLIENT_LIST"])
-    ids = (str(int(w.rstrip(","), 16)) for w in managed if w.startswith("0x"))
-    return [w for w in ids if w in found]
+    """IDs of the windows whose class matches the regex."""
+    return kdotool(cfg, "search", "--class", pattern)
 
 
 def focus(cfg, name, activation_token=None):
@@ -92,12 +74,9 @@ def focus(cfg, name, activation_token=None):
             sys.exit(f"wmhkmgr: cannot launch {name}: {e}")
         return
 
-    wm = tool(cfg, "kdotool") if wayland() else tool(cfg, "xdotool")
-    active = run([wm, "getactivewindow"])
+    active = kdotool(cfg, "getactivewindow")
     nxt = wins[(wins.index(active[0]) + 1) % len(wins)] if active and active[0] in wins else wins[0]
-    # On X11, --sync waits until the window manager has really raised the window;
-    # without it the window is often not raised when started from a hotkey.
-    run([wm, "windowactivate", nxt] if wayland() else [wm, "windowactivate", "--sync", nxt])
+    kdotool(cfg, "windowactivate", nxt)
 
 
 def list_apps(cfg):
@@ -184,10 +163,6 @@ def main():
     args = parser.parse_args()
     if bool(args.app) == (args.list or args.daemon):
         parser.error("give either an APP or --list or --daemon")
-
-    if not wayland():
-        # Hotkey launchers may start us without DISPLAY.
-        os.environ.setdefault("DISPLAY", ":0")
 
     if args.daemon:
         daemon(args.config)

@@ -4,12 +4,9 @@
 # Apps not listed here still work with `wmhkmgr NAME`: the window class and
 # the command then both default to NAME.
 
-# Paths to the helper tools, if they are not on PATH.
-# kdotool is used on Wayland (KDE Plasma), xdotool and xprop on X11.
+# Path to kdotool, if it is not on PATH.
 [tools]
 # kdotool = "/opt/kdotool/kdotool"
-# xdotool = "/usr/bin/xdotool"
-# xprop   = "/usr/bin/xprop"
 
 # One table per app. The table name is the app name used on the command line
 # and as the shortcut id in your desktop's shortcut settings.

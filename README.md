@@ -2,9 +2,9 @@
 
 Give every application a shortcut that **focuses** its window, **cycles**
 through its windows when pressed again, or **launches** it when it has no
-window yet.
+window yet. For KDE Plasma on Wayland.
 
-```
+```text
 wmhkmgr APP        focus the next window of APP, or launch it
 wmhkmgr --list     show the configured apps and how many windows each has
 wmhkmgr --daemon   register the shortcuts and handle key presses
@@ -23,8 +23,7 @@ exec = "codium"          # command that launches the app           (default: app
 shortcut = "LOGO+v"      # preferred shortcut for --daemon
 ```
 
-`[tools]` can set the paths to `kdotool`, `xdotool` and `xprop` if they are
-not on `PATH`. See [config.example.toml](config.example.toml) for all
+`[tools]` can set the path to `kdotool` if it is not on `PATH`. See [config.example.toml](config.example.toml) for all
 options.
 
 ## Shortcuts
@@ -38,24 +37,20 @@ service:
 systemctl --user enable --now wmhkmgr
 ```
 
-On first start the desktop asks you to confirm the shortcuts. Afterwards
-they can be changed in its shortcut settings (KDE: *System Settings →
-Shortcuts → wmhkmgr*). Restart the service after adding or removing apps;
+On first start KDE asks you to confirm the shortcuts. Afterwards they can
+be changed in *System Settings → Shortcuts → wmhkmgr*. Restart the service after adding or removing apps;
 changes to `class` and `exec` apply right away.
 
 `shortcut` uses the [XDG shortcut format](https://specifications.freedesktop.org/shortcuts-spec/latest/):
 modifiers `CTRL`, `ALT`, `SHIFT`, `LOGO` and a key name, e.g. `LOGO+v` or
-`CTRL+ALT+F5`. It is only a suggestion: the desktop may ask for or pick
-another key.
-
-If your desktop has no GlobalShortcuts portal, bind `wmhkmgr APP` to a key
-in its own shortcut settings instead.
+`CTRL+ALT+F5`. It is only a suggestion: KDE may ask for another key if it
+is already taken.
 
 ## Requirements
 
+- KDE Plasma on Wayland
 - Python ≥ 3.11 and [jeepney](https://pypi.org/project/jeepney/) (only for `--daemon`)
-- Wayland: [kdotool](https://github.com/jinliu/kdotool) (KDE Plasma)
-- X11: `xdotool` and `xprop`
+- [kdotool](https://github.com/jinliu/kdotool)
 
 ## Installation
 
