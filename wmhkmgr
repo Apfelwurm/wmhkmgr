@@ -9,6 +9,7 @@
 Configuration: see config.example.toml and README.md.
 """
 import argparse
+import hashlib
 import os
 import shlex
 import subprocess
@@ -87,6 +88,41 @@ def list_apps(cfg):
 
 # --- global shortcuts (XDG desktop portal) -----------------------------------
 
+def shortcut_requests(apps, managed):
+    shortcuts = []
+    app_names = {}
+    for name, app in apps.items():
+        props = {"description": ("s", f"Focus or launch {name}")}
+        shortcut_id = name
+        trigger = app.get("shortcut", "")
+        if trigger:
+            props["preferred_trigger"] = ("s", trigger)
+        if managed:
+            # KDE remembers the confirmed binding by ID. Give changed triggers
+            # a new ID so the portal asks for the new binding, including swaps.
+            shortcut_id = f"{name}@{hashlib.sha256(trigger.encode()).hexdigest()}"
+        shortcuts.append((shortcut_id, props))
+        app_names[shortcut_id] = name
+    return shortcuts, app_names
+
+
+def prepare_kde_shortcuts(call, disabled, managed_ids):
+    for component, actions in disabled.items():
+        if not isinstance(actions, list) or not all(isinstance(a, str) for a in actions):
+            raise ValueError(f"kde.disable_shortcuts.{component} must be a list of action IDs")
+    for component, actions in disabled.items():
+        for action in actions:
+            call("setForeignShortcutKeys", "asa(ai)", [component, action, "", ""], [])
+
+    if managed_ids is not None:
+        registered, = call("allActionsForComponent", "as", [APP_ID, "", "", ""])
+        for _, shortcut_id, _, _ in registered:
+            if shortcut_id not in managed_ids:
+                removed, = call("unregister", "ss", APP_ID, shortcut_id)
+                if not removed:
+                    raise RuntimeError(f"Could not unregister wmhkmgr shortcut {shortcut_id}")
+
+
 def daemon(config_path):
     # Imported here so the plain CLI works without jeepney installed.
     from jeepney import DBusAddress, DBusErrorResponse, MatchRule, message_bus, new_method_call
@@ -125,15 +161,21 @@ def daemon(config_path):
     except DBusErrorResponse:
         pass  # older portal: it derives the app id from the systemd unit instead
 
-    session = request("CreateSession", "", session_handle_token=("s", "wmhkmgr"))["session_handle"][1]
+    config = load_config(config_path)
+    kde = config.get("kde", {})
+    managed = kde.get("manage_shortcuts", False)
+    shortcuts, app_names = shortcut_requests(config.get("apps", {}), managed)
+    disabled = kde.get("disable_shortcuts", {})
+    if managed or disabled:
+        accel = DBusAddress("/kglobalaccel", "org.kde.kglobalaccel", "org.kde.KGlobalAccel")
 
-    # The shortcut id is the app name, so a key press maps straight back to an app.
-    shortcuts = []
-    for name, app in load_config(config_path).get("apps", {}).items():
-        props = {"description": ("s", f"Focus or launch {name}")}
-        if "shortcut" in app:
-            props["preferred_trigger"] = ("s", app["shortcut"])
-        shortcuts.append((name, props))
+        def accel_call(method, signature, *args):
+            msg = new_method_call(accel, method, signature, args)
+            return unwrap_msg(conn.send_and_get_reply(msg))
+
+        prepare_kde_shortcuts(accel_call, disabled, app_names if managed else None)
+
+    session = request("CreateSession", "", session_handle_token=("s", "wmhkmgr"))["session_handle"][1]
     request("BindShortcuts", "oa(sa{sv})s", session, shortcuts, "")
 
     rule = MatchRule(type="signal", interface=shortcuts_iface, member="Activated",
@@ -141,7 +183,10 @@ def daemon(config_path):
     bus.AddMatch(rule)
     with conn.filter(rule, bufsize=16) as queue:
         while True:
-            _, name, _, options = conn.recv_until_filtered(queue).body
+            handle, shortcut_id, _, options = conn.recv_until_filtered(queue).body
+            if handle != session or shortcut_id not in app_names:
+                continue
+            name = app_names[shortcut_id]
             token = options.get("activation_token", (None, None))[1]
             try:  # Re-read the config so edits to class/exec apply without a restart.
                 focus(load_config(config_path), name, token)

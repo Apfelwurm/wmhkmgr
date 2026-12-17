@@ -46,6 +46,26 @@ modifiers `CTRL`, `ALT`, `SHIFT`, `LOGO` and a key name, e.g. `LOGO+v` or
 `CTRL+ALT+F5`. It is only a suggestion: KDE may ask for another key if it
 is already taken.
 
+For declarative KDE configurations, set `kde.manage_shortcuts = true`. On
+daemon restart, wmhkmgr releases obsolete registrations before opening the
+portal session. KDE asks for confirmation on migration and for new or changed
+bindings. Unchanged bindings keep the choice made in System Settings.
+
+To release specific Plasma bindings at startup, list their component and action
+IDs in `kde.disable_shortcuts`, for example:
+
+```toml
+[kde]
+manage_shortcuts = true
+
+[kde.disable_shortcuts]
+kwin = ["Overview", "Edit Tiles"]
+"org.kde.dolphin.desktop" = ["_launch"]
+```
+
+This clears those actions in KDE's live shortcut registry. Removing an entry
+stops managing it; its former binding can be restored in System Settings.
+
 ## Requirements
 
 - KDE Plasma on Wayland

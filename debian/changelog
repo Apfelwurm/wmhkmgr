@@ -1,3 +1,12 @@
+wmhkmgr (0.2.0) unstable; urgency=medium
+
+  * Add opt-in KDE shortcut management. On daemon restart, release removed
+    bindings and request confirmation for new or changed shortcuts.
+  * Allow selected Plasma shortcut actions to be disabled before the daemon
+    registers its shortcuts.
+
+ -- Apfelwurm <Apfelwurm@users.noreply.github.com>  Thu, 17 Dec 2026 10:05:53 +0100
+
 wmhkmgr (0.1.0) unstable; urgency=medium
 
   * Initial release.
