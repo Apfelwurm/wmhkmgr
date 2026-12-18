@@ -1,5 +1,9 @@
 # wmhkmgr
 
+> ⚠️ **Notice**: This software was primarily built with Claude Code but includes extensive human adjustments and testing. While tested, there may be edge cases or issues that haven't been identified.  There might be jank in the code, feel free to PR :)
+
+
+
 Give every application a shortcut that **focuses** its window, **cycles**
 through its windows when pressed again, or **launches** it when it has no
 window yet. For KDE Plasma on Wayland.
